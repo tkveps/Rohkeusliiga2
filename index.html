@@ -3145,6 +3145,9 @@ function BigButton({ children, onClick, disabled, theme }) {
   );
 }
 
+const __rootEl = document.getElementById('root');
+const root = ReactDOM.createRoot(__rootEl);
+root.render(<Rohkeusliiga />);
 } catch(__e) {
   var __el=document.getElementById('err');
   if(__el){ __el.style.display='block'; __el.textContent='Virhe koodissa: '+(__e && __e.message ? __e.message : __e); }
