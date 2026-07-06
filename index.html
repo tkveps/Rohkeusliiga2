@@ -37,40 +37,171 @@ const { useState, useEffect, useRef } = React;
 // ============================================================
 // VAKIOT
 // ============================================================
+// Apurit vaihteleviin kannustuksiin: sama teksti pysyy koko päivän (ei välky
+// renderöintien välillä), mutta vaihtuu päivästä toiseen — kehu ei kulu puhki.
+function dayKeyStr() {
+  const t = new Date();
+  return `${t.getFullYear()}-${t.getMonth() + 1}-${t.getDate()}`;
+}
+function hashStr(s) {
+  let h = 7;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 2654435761) >>> 0;
+  return h;
+}
+// Poimi variantti: {name}-tekstit vain jos nimi annettu; muuten nimettömät.
+function pickReply(map, key, name) {
+  const v = map[key];
+  if (!v) return null;
+  let arr = Array.isArray(v) ? v : [v];
+  if (!name) arr = arr.filter(x => !x.text.includes("{name}"));
+  const chosen = arr[hashStr(dayKeyStr() + "|" + key) % arr.length];
+  if (name && chosen.text.includes("{name}")) {
+    return { ...chosen, text: chosen.text.split("{name}").join(name) };
+  }
+  return chosen;
+}
+
+// ROHKEUSLEIJONA — pelin maskotti. Tervehtii etusivulla ja tsemppaa ennen treeniä.
+// Repliikit vaihtuvat päivittäin. Sävy: lämmin, vähän hassu, ei koskaan vaadi.
+const LION_GREETINGS = [
+  "Tervetuloa takaisin, {name}! Tänään riittää yksi rohkea hetki.",
+  "Leijona muistaa: eilinen meni jo. Tänään on uusi peli.",
+  "Pssst… rohkeus ei ole sitä ettei jännitä. Se on sitä että menee silti.",
+  "{name}, leijonakin jännittää joskus. Silti se karjuu.",
+  "Yksi yritys tänään riittää. Leijonan kunniasanalla. 🐾",
+  "Mokat kuuluu peliin. Leijona on mokannut tuhat kertaa — ja karjuu yhä.",
+  "Hei {name}! Leijona odotti jo sinua. Mitä tänään kokeillaan?",
+];
+const LION_PEPS = [
+  "Leijona uskoo sinuun. Pienin yritys riittää!",
+  "Jännittääkö? Hyvä. Se tarkoittaa että olet valmis.",
+  "{name}, mennään! Yksi rohkea teko — ihan pieni käy.",
+  "Leijonan ohje: kokeile kerran. Sitten katsotaan.",
+  "Vaikka menisi pieleen, leijona on silti ylpeä sinusta.",
+  "Muista hengittää. Sitten vain rohkeasti mukaan. 🐾",
+];
+function pickLine(list, name, salt) {
+  let arr = name ? list : list.filter(x => !x.includes("{name}"));
+  const t = arr[hashStr(dayKeyStr() + "|" + salt) % arr.length];
+  return name ? t.split("{name}").join(name) : t;
+}
+
 const MOOD_REPLIES = {
-  "😄": { text: "Hienoa fiilistä. Mitä päivästä jäi mieleen?", highlight: "Hienoa fiilistä", tone: "amber", icon: "🌟" },
-  "🙂": { text: "Ihan ok on ihan ok. Katsotaan yksi hetki päivästä.", highlight: "Ihan ok on ihan ok", tone: "sky", icon: "👍" },
-  "😬": { text: "Jännitys on osa peliä. Rohkeus on sitä, että yrittää vaikka jännittää.", highlight: "yrittää vaikka jännittää", tone: "peach", icon: "🤗" },
-  "😤": { text: "Harmitus saa harmittaa. Se kuuluu peliin yhtä paljon kuin ilo.", highlight: "kuuluu peliin", tone: "peach", icon: "🤗" },
-  "🦁": { text: "Mahtava fiilis! Kerrotaan mikä oli päivän rohkein hetki.", highlight: "Mahtava fiilis", tone: "emerald", icon: "💪" },
+  "😄": [
+    { text: "Hienoa fiilistä. Mitä päivästä jäi mieleen?", highlight: "Hienoa fiilistä", tone: "amber", icon: "🌟" },
+    { text: "{name}, tuo hymy on ansaittu. Katsotaan päivän paras hetki.", highlight: "ansaittu", tone: "amber", icon: "🌟" },
+    { text: "Hyvä fiilis tarttuu koko joukkueeseen. Kerro lisää!", highlight: "tarttuu", tone: "amber", icon: "😄" },
+  ],
+  "🙂": [
+    { text: "Ihan ok on ihan ok. Katsotaan yksi hetki päivästä.", highlight: "Ihan ok on ihan ok", tone: "sky", icon: "👍" },
+    { text: "Tavallinen päivä on hyvä päivä. Yksi hetki siitä silti löytyy.", highlight: "hyvä päivä", tone: "sky", icon: "👍" },
+    { text: "Ei tarvitse olla huippupäivä. Riittää että olit mukana.", highlight: "olit mukana", tone: "sky", icon: "🙂" },
+  ],
+  "😬": [
+    { text: "Jännitys on osa peliä. Rohkeus on sitä, että yrittää vaikka jännittää.", highlight: "yrittää vaikka jännittää", tone: "peach", icon: "🤗" },
+    { text: "Jännitys tarkoittaa, että asia on sinulle tärkeä. Se on hyvä merkki.", highlight: "tärkeä", tone: "peach", icon: "🤗" },
+    { text: "Parhaatkin pelaajat jännittävät. He vain menevät silti.", highlight: "menevät silti", tone: "peach", icon: "💪" },
+  ],
+  "😤": [
+    { text: "Harmitus saa harmittaa. Se kuuluu peliin yhtä paljon kuin ilo.", highlight: "kuuluu peliin", tone: "peach", icon: "🤗" },
+    { text: "Harmitus näyttää, että yritit tosissasi. Se on hyvä merkki.", highlight: "hyvä merkki", tone: "peach", icon: "🤗" },
+    { text: "Kova pelaaja saa harmitella. Huomenna pelataan taas.", highlight: "Huomenna pelataan taas", tone: "peach", icon: "⚽" },
+  ],
+  "🦁": [
+    { text: "Mahtava fiilis! Kerrotaan mikä oli päivän rohkein hetki.", highlight: "Mahtava fiilis", tone: "emerald", icon: "💪" },
+    { text: "{name}, rohkeus näkyy! Mikä hetki teki tästä leijonapäivän?", highlight: "leijonapäivän", tone: "emerald", icon: "🦁" },
+    { text: "Juuri noin! Rohkeus kasvaa joka kerta kun sitä käyttää.", highlight: "kasvaa", tone: "emerald", icon: "💪" },
+  ],
 };
 const MOMENT_REPLIES = {
-  scared: { text: "Tilanteeseen meneminen jännityksestä huolimatta on rohkeuden ydin.", highlight: "rohkeuden ydin", tone: "peach", icon: "🤗" },
-  steal: { text: "Riistoyritys on aina rohkeusteko, vaikka pallo karkasi.", highlight: "aina rohkeusteko", tone: "sky", icon: "👍" },
-  trick: { text: "Harhautuksen kokeilu vaatii rohkeutta. Hieno valinta.", highlight: "Hieno valinta", tone: "violet", icon: "✨" },
-  run: { text: "Rohkea kuljetus eteenpäin — juuri sellainen pelaaja kasvaa.", highlight: "juuri sellainen pelaaja kasvaa", tone: "amber", icon: "🌟" },
-  again: { text: "Virheen jälkeen jatkaminen on tärkeintä koko pelissä.", highlight: "tärkeintä koko pelissä", tone: "emerald", icon: "💪" },
-  fail: { text: "Mokan sietäminen on supervoima. Sitä harjoittelevat parhaatkin.", highlight: "supervoima", tone: "violet", icon: "✨" },
-  newthing: { text: "Uuden kokeileminen on rohkeutta. Sitä tarvitaan kasvamiseen.", highlight: "Uuden kokeileminen", tone: "amber", icon: "🌟" },
+  scared: [
+    { text: "Tilanteeseen meneminen jännityksestä huolimatta on rohkeuden ydin.", highlight: "rohkeuden ydin", tone: "peach", icon: "🤗" },
+    { text: "Menit, vaikka jokin sisälläsi sanoi älä. Se on aitoa rohkeutta.", highlight: "aitoa rohkeutta", tone: "peach", icon: "💪" },
+    { text: "{name}, juuri tuollaisista hetkistä rohkeus rakentuu.", highlight: "rohkeus rakentuu", tone: "peach", icon: "🤗" },
+  ],
+  steal: [
+    { text: "Riistoyritys on aina rohkeusteko, vaikka pallo karkasi.", highlight: "aina rohkeusteko", tone: "sky", icon: "👍" },
+    { text: "Riistoon lähteminen vaatii päätöksen — ja sinä teit sen.", highlight: "sinä teit sen", tone: "sky", icon: "🛡️" },
+    { text: "Puolustajan rohkeus näkyy juuri riistoyrityksissä.", highlight: "Puolustajan rohkeus", tone: "sky", icon: "🛡️" },
+  ],
+  trick: [
+    { text: "Harhautuksen kokeilu vaatii rohkeutta. Hieno valinta.", highlight: "Hieno valinta", tone: "violet", icon: "✨" },
+    { text: "Kikan yrittäminen pelissä on rohkeimpia tekoja kentällä.", highlight: "rohkeimpia tekoja", tone: "violet", icon: "🌀" },
+    { text: "{name}, sinä uskalsit kokeilla — ihan sama miten kävi.", highlight: "uskalsit kokeilla", tone: "violet", icon: "✨" },
+  ],
+  run: [
+    { text: "Rohkea kuljetus eteenpäin — juuri sellainen pelaaja kasvaa.", highlight: "juuri sellainen pelaaja kasvaa", tone: "amber", icon: "🌟" },
+    { text: "Pallon vieminen itse eteenpäin on rohkea valinta.", highlight: "rohkea valinta", tone: "amber", icon: "⚡" },
+    { text: "Vauhtia ja rohkeutta — hyvä yhdistelmä!", highlight: "hyvä yhdistelmä", tone: "amber", icon: "⚡" },
+  ],
+  again: [
+    { text: "Virheen jälkeen jatkaminen on tärkeintä koko pelissä.", highlight: "tärkeintä koko pelissä", tone: "emerald", icon: "💪" },
+    { text: "Moka tuli, sinä jatkoit. Näin tekevät parhaat.", highlight: "Näin tekevät parhaat", tone: "emerald", icon: "💪" },
+    { text: "Uusi yritys heti perään — se on pelaajan taito.", highlight: "pelaajan taito", tone: "emerald", icon: "🔁" },
+  ],
+  fail: [
+    { text: "Mokan sietäminen on supervoima. Sitä harjoittelevat parhaatkin.", highlight: "supervoima", tone: "violet", icon: "✨" },
+    { text: "Kaikki mokaavat. Harva sietää sen yhtä hyvin kuin sinä tänään.", highlight: "sietää", tone: "violet", icon: "😅" },
+    { text: "Moka ei määrittele sinua. Yrittäminen määrittelee.", highlight: "Yrittäminen", tone: "violet", icon: "✨" },
+  ],
+  newthing: [
+    { text: "Uuden kokeileminen on rohkeutta. Sitä tarvitaan kasvamiseen.", highlight: "Uuden kokeileminen", tone: "amber", icon: "🌟" },
+    { text: "Uusi juttu jännittää aina ensin. Sinä kokeilit silti.", highlight: "kokeilit silti", tone: "amber", icon: "🌱" },
+    { text: "{name}, uuden kokeilijat kehittyvät nopeimmin.", highlight: "kehittyvät nopeimmin", tone: "amber", icon: "🌱" },
+  ],
 };
 const AGAIN_REPLIES = {
-  yes: { text: "Hieno juttu. Virheen jälkeen jatkaminen on rohkeuden ydin.", highlight: "rohkeuden ydin", tone: "emerald", icon: "💪" },
-  no: { text: "Virhe vie joskus hetken sulattaa. Huomenna saat uuden mahdollisuuden.", highlight: "uuden mahdollisuuden", tone: "peach", icon: "🤗" },
-  dontremember: { text: "Ihan ok. Kaikkea ei tarvitse muistaa.", highlight: "Kaikkea ei tarvitse muistaa", tone: "sky", icon: "👍" },
+  yes: [
+    { text: "Hieno juttu. Virheen jälkeen jatkaminen on pelaajan tärkein taito.", highlight: "tärkein taito", tone: "emerald", icon: "💪" },
+    { text: "Juuri noin! Pallo meni, sinä et pysähtynyt.", highlight: "sinä et pysähtynyt", tone: "emerald", icon: "💪" },
+    { text: "{name}, tuo on se taito jota kaikki valmentajat arvostavat.", highlight: "arvostavat", tone: "emerald", icon: "🔁" },
+  ],
+  no: [
+    { text: "Virhe vie joskus hetken sulattaa. Huomenna saat uuden mahdollisuuden.", highlight: "uuden mahdollisuuden", tone: "peach", icon: "🤗" },
+    { text: "Joskus moka jää päälle. Sekin on ihan tavallista.", highlight: "ihan tavallista", tone: "peach", icon: "🤗" },
+    { text: "Ensi kerralla voit kokeilla: yksi hengitys, ja peli jatkuu.", highlight: "peli jatkuu", tone: "peach", icon: "🌬️" },
+  ],
+  dontremember: [
+    { text: "Ihan ok. Kaikkea ei tarvitse muistaa.", highlight: "Kaikkea ei tarvitse muistaa", tone: "sky", icon: "👍" },
+    { text: "Ei haittaa. Tärkeintä on, että pelasit.", highlight: "pelasit", tone: "sky", icon: "👍" },
+  ],
 };
 
 const MISSION_REPLIES = {
-  yes: { text: "Hieno juttu, koska uskalsit yrittää.", highlight: "uskalsit yrittää", tone: "emerald", icon: "💪" },
-  no: { text: "Hyvä että huomasit. Katsotaan yhdessä mikä siinä oli vaikeaa.", highlight: "Hyvä että huomasit", tone: "peach", icon: "🤗" },
-  dontremember: { text: "Olit silti mukana — se on tärkeintä. Kaikkea ei tarvitse muistaa.", highlight: "olit silti mukana", tone: "sky", icon: "👍" },
+  yes: [
+    { text: "Hieno juttu, koska uskalsit yrittää.", highlight: "uskalsit yrittää", tone: "emerald", icon: "💪" },
+    { text: "{name}, sinä yritit — se oli koko homman idea.", highlight: "sinä yritit", tone: "emerald", icon: "🎯" },
+    { text: "Haaste kohdattu! Onnistuminen ei ollut edes tavoite.", highlight: "Haaste kohdattu", tone: "emerald", icon: "🎯" },
+  ],
+  no: [
+    { text: "Hyvä että huomasit. Katsotaan yhdessä mikä siinä oli vaikeaa.", highlight: "Hyvä että huomasit", tone: "peach", icon: "🤗" },
+    { text: "Ei haittaa yhtään. Haaste odottaa huomennakin.", highlight: "Ei haittaa", tone: "peach", icon: "🤗" },
+    { text: "Joskus päivä ei anna paikkaa. Huomenna uusi mahdollisuus.", highlight: "uusi mahdollisuus", tone: "peach", icon: "🌱" },
+  ],
+  dontremember: [
+    { text: "Olit silti mukana — se on tärkeintä. Kaikkea ei tarvitse muistaa.", highlight: "Olit silti mukana", tone: "sky", icon: "👍" },
+    { text: "Ihan ok. Pelissä on paljon muistettavaa.", highlight: "Ihan ok", tone: "sky", icon: "👍" },
+  ],
 };
 
 // Reflektiokysymyksen kannustusvastaukset — kun lapsi tunnistaa miltä tuntui
 const REFLECT_REPLIES = {
-  jannitti: { text: "Hyvä että huomasit. Jännitys on rohkeuden vastapari — ei vihollinen.", highlight: "Hyvä että huomasit", tone: "peach", icon: "🤗" },
-  harmitti: { text: "Hyvä että huomasit. Harmitus kertoo, että sinulle on tärkeää.", highlight: "Hyvä että huomasit", tone: "peach", icon: "🤗" },
-  vasytti: { text: "Hyvä että huomasit. Väsymys on ihan oikea syy, ei tekosyy.", highlight: "Hyvä että huomasit", tone: "sky", icon: "👍" },
-  entieda: { text: "Ihan ok. Joskus syytä ei voi nimetä — ja sekin on osa rohkeuden harjoittelua.", highlight: "Ihan ok", tone: "sky", icon: "👍" },
+  jannitti: [
+    { text: "Hyvä että huomasit. Jännitys on rohkeuden vastapari — ei vihollinen.", highlight: "Hyvä että huomasit", tone: "peach", icon: "🤗" },
+    { text: "Jännitys ei ole vihollinen. Se tulee mukaan tärkeisiin hetkiin.", highlight: "tulee mukaan", tone: "peach", icon: "🤗" },
+  ],
+  harmitti: [
+    { text: "Hyvä että huomasit. Harmitus kertoo, että sinulle on tärkeää.", highlight: "Hyvä että huomasit", tone: "peach", icon: "🤗" },
+    { text: "Harmitus menee ohi. Sinun rohkeutesi jää.", highlight: "rohkeutesi jää", tone: "peach", icon: "💪" },
+  ],
+  vasytti: [
+    { text: "Hyvä että huomasit. Väsymys on ihan oikea syy, ei tekosyy.", highlight: "Hyvä että huomasit", tone: "sky", icon: "👍" },
+    { text: "Levänneenä rohkeus löytyy helpommin. Lepo kuuluu treeniin.", highlight: "Lepo kuuluu treeniin", tone: "sky", icon: "😴" },
+  ],
+  entieda: [
+    { text: "Ihan ok. Joskus syytä ei voi nimetä — ja sekin on osa rohkeuden harjoittelua.", highlight: "Ihan ok", tone: "sky", icon: "👍" },
+    { text: "Sekin riittää, että pysähdyit miettimään.", highlight: "pysähdyit miettimään", tone: "sky", icon: "👍" },
+  ],
 };
 const PARENT_TIPS = [
   "Huomasin, että uskalsit yrittää. Se on tärkeämpää kuin onnistuminen.",
@@ -85,6 +216,10 @@ const PARENT_TIPS = [
   "Tänään uskalsit, ja se riittää.",
   "Olit kentällä juuri sellainen pelaaja, jota arvostan.",
   "Näin sinussa rohkeutta tänään. Se kasvaa kun sitä käyttää.",
+  "Sinun kanssasi on kiva käydä peleissä — ihan sama miten menee.",
+  "Huomasin että autoit kaveria tänään. Se on joukkuepelaajan merkki.",
+  "Näin yhden rohkean hetken tänään. Haluatko kuulla minkä?",
+  "Sinä kehityt koko ajan, vaikka se ei joka päivä tunnu siltä.",
 ];
 // Tehtäväkategoriat — vanhempi voi valita painotuksen asetuksissa
 // Tehtävät on muotoiltu niin, että fokus on YRITTÄMISESSÄ ja USKALTAMISESSA, ei lopputuloksessa
@@ -97,6 +232,8 @@ const MISSIONS_DEFENSE = [
   "Huuda kaverille ääneen, missä olet ja mitä haluat.",
   "Asetu vastustajan eteen, vaikka voisit kiertää.",
   "Mene tilanteeseen rohkeasti ja pysy vahvana kontaktissa.",
+  "Mene väliin syöttölinjalle ja yritä katkaista syöttö.",
+  "Karvaa rohkeasti: paina pallollista heti kun pallo menetetään.",
 ];
 
 const MISSIONS_ATTACK = [
@@ -108,6 +245,8 @@ const MISSIONS_ATTACK = [
   "Kokeile askelharhautusta vastustajan edessä.",
   "Yritä läpisyöttöä, vaikka se olisi vaikea.",
   "Pyydä palloa kerran tiukassa paikassa, vaikka se vähän jännittäisi.",
+  "Kokeile ohittaa vastustaja viemällä pallo ohi ja juoksemalla perään.",
+  "Ota ensimmäinen kosketus eteenpäin, vaikka taakse olisi turvallisempaa.",
 ];
 
 const MISSIONS_GENERAL = [
@@ -121,6 +260,8 @@ const MISSIONS_GENERAL = [
   "Yritä vielä kerran, vaikka homma ei suju heti.",
   "Yritä jotain mihin et ole varma riittäväsi.",
   "Mene yhteen tilanteeseen, vaikka vähän jännittäisi.",
+  "Vilkaise olan yli ennen kuin pallo tulee sinulle.",
+  "Näytä kädellä että olet vapaana, kun joukkue avaa peliä.",
 ];
 
 // Tehtävän tyyppikuvake näytetään etusivulla
@@ -158,6 +299,13 @@ const SMALLEST_STEPS = {
   "Yritä vielä kerran, vaikka homma ei suju heti.": "Yritä vain yksi kerta lisää.",
   "Yritä jotain mihin et ole varma riittäväsi.": "Tee yksi pieni rohkea teko, vaikka pieninkin riittää.",
   "Mene yhteen tilanteeseen, vaikka vähän jännittäisi.": "Mene yhteen tilanteeseen ja yritä olla mukana.",
+  // UUDET TEHTÄVÄT
+  "Mene väliin syöttölinjalle ja yritä katkaista syöttö.": "Siirry kerran syöttölinjan eteen.",
+  "Karvaa rohkeasti: paina pallollista heti kun pallo menetetään.": "Ota kolme nopeaa askelta kohti palloa menetyksen jälkeen.",
+  "Kokeile ohittaa vastustaja viemällä pallo ohi ja juoksemalla perään.": "Työnnä pallo kerran ohi ja juokse perään, vaikka et ehtisi.",
+  "Ota ensimmäinen kosketus eteenpäin, vaikka taakse olisi turvallisempaa.": "Yritä yhtä ensimmäistä kosketusta eteenpäin.",
+  "Vilkaise olan yli ennen kuin pallo tulee sinulle.": "Vilkaise kerran taaksesi ennen kuin saat pallon.",
+  "Näytä kädellä että olet vapaana, kun joukkue avaa peliä.": "Nosta käsi kerran ylös kun olet vapaana.",
 };
 
 function getSmallestStepForMission(missionText) {
@@ -892,25 +1040,25 @@ function Rohkeusliiga() {
         {/* Kirjautuneen näkymät */}
         {activePlayer && screen !== "playerSelect" && screen !== "addPlayer" && screen !== "managePlayers" && (
           <>
-            <header className="mb-6 flex items-center justify-between">
-              <button onClick={() => setScreen("home")} className="font-display text-2xl text-amber-900">
+            <header className="mb-6 flex items-center justify-between gap-2">
+              <button onClick={() => setScreen("home")} className="font-display text-xl text-amber-900 shrink min-w-0 truncate">
                 Rohkeusliiga
               </button>
-              <div className="flex gap-2">
-                <button onClick={() => setScreen("braveBook")} className="rounded-full bg-white/70 p-2 text-amber-800 shadow" aria-label="Rohkeuskirja">
-                  <span className="text-lg">📖</span>
+              <div className="flex gap-1.5 shrink-0">
+                <button onClick={() => setScreen("braveBook")} className="rounded-full bg-white/70 p-1.5 text-amber-800 shadow" aria-label="Rohkeuskirja">
+                  <span className="text-base">📖</span>
                 </button>
-                <button onClick={() => setScreen("achievements")} className="rounded-full bg-white/70 p-2 text-amber-800 shadow" aria-label="Saavutukset">
-                  <span className="text-lg">🏅</span>
+                <button onClick={() => setScreen("achievements")} className="rounded-full bg-white/70 p-1.5 text-amber-800 shadow" aria-label="Saavutukset">
+                  <span className="text-base">🏅</span>
                 </button>
-                <button onClick={() => setScreen("week")} className="rounded-full bg-white/70 p-2 text-amber-800 shadow" aria-label="Viikkonäkymä">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <button onClick={() => setScreen("week")} className="rounded-full bg-white/70 p-1.5 text-amber-800 shadow" aria-label="Viikkonäkymä">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                 </button>
-                <button onClick={() => setScreen("settings")} className="rounded-full bg-white/70 p-2 text-amber-800 shadow" aria-label="Asetukset">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <button onClick={() => setScreen("settings")} className="rounded-full bg-white/70 p-1.5 text-amber-800 shadow" aria-label="Asetukset">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 </button>
-                <button onClick={logout} className="rounded-full bg-white/70 p-2 text-amber-800 shadow" aria-label="Vaihda pelaajaa">
-                  <span className="text-lg">👤</span>
+                <button onClick={logout} className="rounded-full bg-white/70 p-1.5 text-amber-800 shadow" aria-label="Vaihda pelaajaa">
+                  <span className="text-base">👤</span>
                 </button>
               </div>
             </header>
@@ -939,9 +1087,9 @@ function Rohkeusliiga() {
               onDone={() => setScreen("home")}
             />}
             {screen === "mood" && <Mood player={activePlayer} theme={theme} value={session.mood} onPick={(m) => setSession({ ...session, mood: m })} onNext={() => setScreen("moment")} onBack={() => setScreen("home")} onSkip={() => setScreen("moment")} />}
-            {screen === "moment" && <Moment theme={theme} session={session} setSession={setSession} onNext={() => setScreen("again")} onBack={() => setScreen("mood")} onSkip={() => setScreen("again")} />}
-            {screen === "again" && <Again theme={theme} session={session} setSession={setSession} onNext={() => setScreen("mission")} onBack={() => setScreen("moment")} onSkip={() => setScreen("mission")} />}
-            {screen === "mission" && <MissionCheck mission={todayMission} theme={theme} session={session} setSession={setSession} preRating={getDailyPreRating(activePlayer)} onNext={() => {
+            {screen === "moment" && <Moment theme={theme} playerName={activePlayer.name} session={session} setSession={setSession} onNext={() => setScreen("again")} onBack={() => setScreen("mood")} onSkip={() => setScreen("again")} />}
+            {screen === "again" && <Again theme={theme} playerName={activePlayer.name} session={session} setSession={setSession} onNext={() => setScreen("mission")} onBack={() => setScreen("moment")} onSkip={() => setScreen("mission")} />}
+            {screen === "mission" && <MissionCheck mission={todayMission} theme={theme} playerName={activePlayer.name} session={session} setSession={setSession} preRating={getDailyPreRating(activePlayer)} onNext={() => {
               if (session.missionAttempted === "no") {
                 setScreen("reflect");
               } else {
@@ -949,7 +1097,7 @@ function Rohkeusliiga() {
                 setScreen("result");
               }
             }} onBack={() => setScreen("again")} onSkip={() => { finalizeSession(); setScreen("result"); }} />}
-            {screen === "reflect" && <MissionReflect theme={theme} session={session} setSession={setSession} onNext={() => {
+            {screen === "reflect" && <MissionReflect theme={theme} playerName={activePlayer.name} session={session} setSession={setSession} onNext={() => {
               finalizeSession();
               setScreen("result");
             }} onBack={() => setScreen("mission")} />}
@@ -1281,6 +1429,9 @@ function Home({ player, mission, weekDays, charLevel, theme, totalPoints, preRat
         );
       })()}
 
+      {/* 🦁 Rohkeusleijonan päivittäinen tervehdys */}
+      <LionBubble text={pickLine(LION_GREETINGS, player.name, "greet")} />
+
       {/* Klikattava hahmokortti — paina vaihtaaksesi hahmoa tai väriä */}
       <button
         onClick={() => setShowQuickChange(true)}
@@ -1478,6 +1629,9 @@ function PrePractice({ player, mission, theme, preRating, onSetPreRating, onBack
         </div>
       </div>
 
+      {/* 🦁 Leijonan lähetystsemppi */}
+      <LionBubble text={pickLine(LION_PEPS, player.name, "pep")} />
+
       <BigButton theme={theme} onClick={onDone}>
         {preRating !== null ? "Olen valmis matkaan 🚀" : "Olen valmis matkaan (ohita mittari) 🚀"}
       </BigButton>
@@ -1567,7 +1721,7 @@ function Mood({ player, value, onPick, onNext, onBack, onSkip, theme }) {
           </OptionButton>
         ))}
       </div>
-      {value && <EncourageBox reply={MOOD_REPLIES[value]} />}
+      {value && <EncourageBox reply={pickReply(MOOD_REPLIES, value, player.name)} />}
 
       <div className="mt-6"><BigButton theme={theme} onClick={onNext} disabled={!value}>Jatka →</BigButton></div>
     </div>
@@ -1671,7 +1825,7 @@ function PostPracticeMeter({ session, setSession, theme, preRating }) {
   );
 }
 
-function Moment({ session, setSession, onNext, onBack, onSkip, theme }) {
+function Moment({ session, setSession, onNext, onBack, onSkip, theme, playerName }) {
   const options = [
     { v: "scared", emoji: "😬", label: "Menin tilanteeseen vaikka jännitti" },
     { v: "steal", emoji: "🛡️", label: "Yritin pallonriistoa" },
@@ -1693,13 +1847,13 @@ function Moment({ session, setSession, onNext, onBack, onSkip, theme }) {
           </OptionButton>
         ))}
       </div>
-      {session.bravestKind && <EncourageBox reply={MOMENT_REPLIES[session.bravestKind]} />}
+      {session.bravestKind && <EncourageBox reply={pickReply(MOMENT_REPLIES, session.bravestKind, playerName)} />}
       <div className="mt-6"><BigButton theme={theme} onClick={onNext} disabled={!session.bravestKind}>Jatka →</BigButton></div>
     </div>
   );
 }
 
-function Again({ session, setSession, onNext, onBack, onSkip, theme }) {
+function Again({ session, setSession, onNext, onBack, onSkip, theme, playerName }) {
   const options = [{ v: "yes", emoji: "🔁", label: "Kyllä, jatkoin" }, { v: "no", emoji: "🌱", label: "En tänään" }, { v: "dontremember", emoji: "🤔", label: "En muista" }];
   return (
     <div className="animate-pop">
@@ -1713,13 +1867,13 @@ function Again({ session, setSession, onNext, onBack, onSkip, theme }) {
           </OptionButton>
         ))}
       </div>
-      {session.continuedAfterMistake && <EncourageBox reply={AGAIN_REPLIES[session.continuedAfterMistake]} />}
+      {session.continuedAfterMistake && <EncourageBox reply={pickReply(AGAIN_REPLIES, session.continuedAfterMistake, playerName)} />}
       <div className="mt-6"><BigButton theme={theme} onClick={onNext} disabled={!session.continuedAfterMistake}>Jatka →</BigButton></div>
     </div>
   );
 }
 
-function MissionCheck({ mission, theme, session, setSession, preRating, onNext, onBack, onSkip }) {
+function MissionCheck({ mission, theme, session, setSession, preRating, playerName, onNext, onBack, onSkip }) {
   const options = [{ v: "yes", label: "Kyllä", emoji: "✅" }, { v: "no", label: "En tänään", emoji: "🌱" }, { v: "dontremember", label: "En muista", emoji: "🤔" }];
   return (
     <div className="animate-pop">
@@ -1740,7 +1894,7 @@ function MissionCheck({ mission, theme, session, setSession, preRating, onNext, 
           </OptionButton>
         ))}
       </div>
-      {session.missionAttempted && <EncourageBox reply={MISSION_REPLIES[session.missionAttempted]} />}
+      {session.missionAttempted && <EncourageBox reply={pickReply(MISSION_REPLIES, session.missionAttempted, playerName)} />}
 
       {/* PostPracticeMeter — näkyy missionAttempted-valinnan jälkeen */}
       {session.missionAttempted && (
@@ -1754,7 +1908,7 @@ function MissionCheck({ mission, theme, session, setSession, preRating, onNext, 
 
 // MissionReflect — näkyy vain kun lapsi vastasi "En tänään"
 // Auttaa lasta tunnistamaan, miksi tehtävä tuntui vaikealta. Itsetuntemus on rohkeuden perusta.
-function MissionReflect({ session, setSession, onNext, onBack, theme }) {
+function MissionReflect({ session, setSession, onNext, onBack, theme, playerName }) {
   const options = [
     { v: "jannitti", emoji: "😬", label: "Jännitti" },
     { v: "harmitti", emoji: "😤", label: "Harmitti" },
@@ -1778,7 +1932,7 @@ function MissionReflect({ session, setSession, onNext, onBack, theme }) {
           </OptionButton>
         ))}
       </div>
-      {session.missionDifficulty && <EncourageBox reply={REFLECT_REPLIES[session.missionDifficulty]} />}
+      {session.missionDifficulty && <EncourageBox reply={pickReply(REFLECT_REPLIES, session.missionDifficulty, playerName)} />}
 
       {/* Pieni huomisen askel kun valinta on tehty */}
       {session.missionDifficulty && (
@@ -3106,6 +3260,18 @@ function StepNav({ onBack, onSkip, step, total }) {
       </button>
       {step && total && <div className="text-xs font-bold uppercase tracking-wider text-amber-700/70">{step} / {total}</div>}
       {onSkip && <button onClick={onSkip} className="rounded-full bg-white/70 px-3 py-1.5 text-sm font-bold text-amber-800 shadow">Ohita →</button>}
+    </div>
+  );
+}
+
+// LionBubble — Rohkeusleijonan puhekupla. Kevyt, ei vaadi mitään lapselta.
+function LionBubble({ text }) {
+  return (
+    <div className="mb-5 flex items-start gap-2.5 animate-pop">
+      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-orange-400 text-2xl shadow-lg border-2 border-white">🦁</div>
+      <div className="relative rounded-2xl rounded-tl-sm bg-white border-2 border-amber-200 px-4 py-2.5 shadow flex-1">
+        <p className="font-display text-sm leading-snug text-amber-950">{text}</p>
+      </div>
     </div>
   );
 }
